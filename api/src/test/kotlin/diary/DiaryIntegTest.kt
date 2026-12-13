@@ -208,6 +208,45 @@ class DiaryIntegTest(
                 }
             }
 
+            "수업 시간이 있는데 아직 시작된 수업이 없으면(개강 전, 첫 수업 전) 거절한다" {
+                saveLecture(lecture)
+
+                listOf(
+                    // 개강 전
+                    Instant.parse("2026-08-26T05:00:00Z") to null,
+                    // 개강 다음 날(09-02, 수) 08:00, 첫 수업 시작 전
+                    Instant.parse("2026-09-01T23:00:00Z") to null,
+                    Instant.parse("2026-09-01T23:00:00Z") to LocalDate.of(2026, 9, 2),
+                ).forEach { (at, classDate) ->
+                    shouldThrow<DiaryClassDateInvalidException> {
+                        diaryService.submitDiary(userId, submissionRequest(lecture, classDate), at)
+                    }
+                }
+                diarySubmissionRepository.findAll().toList().shouldBeEmpty()
+            }
+
+            "오늘 수업이 시작 전이면 오늘 날짜를 지정해도 거절한다" {
+                saveLecture(lecture)
+
+                // 11-18(수) 08:00, 09:00 수업 시작 전
+                shouldThrow<DiaryClassDateInvalidException> {
+                    diaryService.submitDiary(userId, submissionRequest(lecture, today), Instant.parse("2026-11-17T23:00:00Z"))
+                }
+            }
+
+            "수업 시간이 없는 강의는 작성한 날짜로 저장한다" {
+                val noTimeLecture = timetableLecture("시간 없음")
+                saveLecture(noTimeLecture)
+
+                diaryService.submitDiary(userId, submissionRequest(noTimeLecture), now)
+
+                diarySubmissionRepository
+                    .findAll()
+                    .toList()
+                    .single()
+                    .classDate shouldBe today
+            }
+
             "수업 날짜 도입 전 기록(classDate 없음)은 중복 판정에 걸리지 않는다" {
                 saveLecture(lecture)
                 saveSubmission(lecture, null)

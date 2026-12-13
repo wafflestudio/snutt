@@ -148,30 +148,47 @@ class DiaryServiceImpl(
         classPlaceAndTimes: List<ClassPlaceAndTime>,
         semesterDateRange: ClosedRange<LocalDate>,
         at: ZonedDateTime,
-    ): LocalDate? {
+    ): LocalDate? =
+        generateSequence(minOf(at.toLocalDate(), semesterDateRange.endInclusive)) { it.minusDays(1) }
+            .take(8)
+            .firstOrNull { isClassStarted(it, classPlaceAndTimes, semesterDateRange, at) }
+
+    // date 가 학기 안이고, 그날 이 강의 수업이 at 시점까지 시작됐는지.
+    private fun isClassStarted(
+        date: LocalDate,
+        classPlaceAndTimes: List<ClassPlaceAndTime>,
+        semesterDateRange: ClosedRange<LocalDate>,
+        at: ZonedDateTime,
+    ): Boolean {
         val today = at.toLocalDate()
         val nowMinute = at.hour * 60 + at.minute
-        val latest = minOf(today, semesterDateRange.endInclusive)
-        return generateSequence(latest) { it.minusDays(1) }
-            .take(8)
-            .filter { it >= semesterDateRange.start }
-            .firstOrNull { date ->
-                classPlaceAndTimes.any { it.day == date.toSnuttDayOfWeek() && (date < today || it.startMinute <= nowMinute) }
-            }
+        return date <= today &&
+            date in semesterDateRange &&
+            classPlaceAndTimes.any { it.day == date.toSnuttDayOfWeek() && (date < today || it.startMinute <= nowMinute) }
     }
 
-    // 서버가 정해 주는 날짜이거나, 학기 안의 오늘 이전 수업 요일이면 유효하다.
+    // 수업 시간이 없는 강의는 기준이 될 수업일이 없으므로 작성한 날짜로 둔다.
+    // 수업 시간이 있는데 아직 시작된 수업이 없으면(개강 전, 첫 수업 전) null 이다.
+    private fun defaultClassDate(
+        classPlaceAndTimes: List<ClassPlaceAndTime>,
+        semesterDateRange: ClosedRange<LocalDate>,
+        at: ZonedDateTime,
+    ): LocalDate? =
+        if (classPlaceAndTimes.isEmpty()) {
+            at.toLocalDate()
+        } else {
+            lastClassDate(classPlaceAndTimes, semesterDateRange, at)
+        }
+
+    // 서버가 정해 주는 날짜이거나, 학기 안에서 이미 수업이 시작된 날이면 유효하다.
     private fun isValidClassDate(
         classDate: LocalDate,
         lecture: Lecture,
         nowInKst: ZonedDateTime,
     ): Boolean {
-        val today = nowInKst.toLocalDate()
         val semesterDateRange = semesterService.getDateRange(lecture.year, lecture.semester)
-        if (classDate == (lastClassDate(lecture.classPlaceAndTimes, semesterDateRange, nowInKst) ?: today)) return true
-        return classDate <= today &&
-            classDate in semesterDateRange &&
-            lecture.classPlaceAndTimes.any { it.day == classDate.toSnuttDayOfWeek() }
+        return classDate == defaultClassDate(lecture.classPlaceAndTimes, semesterDateRange, nowInKst) ||
+            isClassStarted(classDate, lecture.classPlaceAndTimes, semesterDateRange, nowInKst)
     }
 
     private fun LocalDate.toSnuttDayOfWeek(): DayOfWeek = DayOfWeek.getOfValue(dayOfWeek.value - 1)!!
@@ -195,8 +212,8 @@ class DiaryServiceImpl(
         val classDate =
             request.classDate
                 ?.also { if (!isValidClassDate(it, lecture, nowInKst)) throw DiaryClassDateInvalidException }
-                ?: lastClassDate(lecture.classPlaceAndTimes, semesterService.getDateRange(lecture.year, lecture.semester), nowInKst)
-                ?: nowInKst.toLocalDate()
+                ?: defaultClassDate(lecture.classPlaceAndTimes, semesterService.getDateRange(lecture.year, lecture.semester), nowInKst)
+                ?: throw DiaryClassDateInvalidException
         if (diarySubmissionRepository.existsByUserIdAndLectureIdAndClassDate(userId, request.lectureId, classDate)) {
             throw DiarySubmissionTooFrequentException
         }
