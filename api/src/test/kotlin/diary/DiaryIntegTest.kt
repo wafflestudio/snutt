@@ -224,7 +224,7 @@ class DiaryIntegTest(
                     )
             }
 
-            "학기가 끝났으면 학기 마지막 수업일, 학기 시작 전이면 null 을 lastClassDate 로 준다" {
+            "학기가 끝났으면 학기 마지막 수업일, 학기 시작 전이면 null 을 lastClassDate 로 주고 writable=false 로 내려준다" {
                 val lecture = timetableLecture("수요일 수업", classTime(DayOfWeek.WEDNESDAY, 9 * 60, 10 * 60))
                 savePrimaryTimetable(lecture, year = 2026, semester = Semester.SPRING)
                 savePrimaryTimetable(lecture, year = 2027, semester = Semester.SPRING)
@@ -233,11 +233,27 @@ class DiaryIntegTest(
                     .getDiaryTargetCandidates(userId, 2026, Semester.SPRING, now)
                     .single()
                     .lastClassDate shouldBe LocalDate.of(2026, 6, 17)
+                val notStartedSemester =
+                    diaryService
+                        .getDiaryTargetCandidates(userId, 2027, Semester.SPRING, now)
+                        .single()
+                notStartedSemester.lastClassDate.shouldBeNull()
+                notStartedSemester.writable shouldBe false
+            }
+
+            "개강했어도 첫 수업 전이면 writable=false, 수업 시간이 없는 강의는 writable=true 로 내려준다" {
+                val lecture = timetableLecture("수요일 수업", classTime(DayOfWeek.WEDNESDAY, 9 * 60, 10 * 60))
+                val noClassTime = timetableLecture("시간 없음")
+                savePrimaryTimetable(lecture, noClassTime)
+
+                // 개강 다음 날(09-02, 수) 08:00, 첫 수업 시작 전
                 diaryService
-                    .getDiaryTargetCandidates(userId, 2027, Semester.SPRING, now)
-                    .single()
-                    .lastClassDate
-                    .shouldBeNull()
+                    .getDiaryTargetCandidates(userId, 2026, Semester.AUTUMN, Instant.parse("2026-09-01T23:00:00Z"))
+                    .map { listOf(it.lecture.courseTitle, it.writable, it.lastClassDate) } shouldContainExactlyInAnyOrder
+                    listOf(
+                        listOf("수요일 수업", false, null),
+                        listOf("시간 없음", true, null),
+                    )
             }
 
             "대표 시간표가 없으면 빈 목록을 내려준다" {

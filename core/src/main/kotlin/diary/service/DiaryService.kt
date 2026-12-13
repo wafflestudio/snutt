@@ -177,16 +177,24 @@ class DiaryServiceImpl(
                 .filterNot { it.lectureId == null }
                 .distinctBy { it.lectureId }
                 .map { it to lastClassDate(it.classPlaceAndTimes, semesterDateRange, nowInKst) }
+        // 수업 시간이 있는데 아직 시작된 수업이 없으면(개강 전, 첫 수업 전) 쓸 수 있는 수업일이 없다.
+        val writableClassDates: Map<String?, LocalDate?> =
+            lecturesWithLastClassDate.associate { (lecture, _) ->
+                lecture.lectureId to defaultClassDate(lecture.classPlaceAndTimes, semesterDateRange, nowInKst)
+            }
         val submittedLectureIdClassDates =
             diarySubmissionRepository
-                .findAllByUserIdAndClassDateIn(userId, lecturesWithLastClassDate.map { (_, date) -> date ?: today }.toSet())
+                .findAllByUserIdAndClassDateIn(userId, writableClassDates.values.filterNotNull().toSet())
                 .map { it.lectureId to it.classDate }
                 .toSet()
 
         return lecturesWithLastClassDate
             .map { (lecture, lastClassDate) ->
                 val heldToday = lastClassDate == today
-                val writable = (lecture.lectureId to (lastClassDate ?: today)) !in submittedLectureIdClassDates
+                val writableClassDate = writableClassDates[lecture.lectureId]
+                val writable =
+                    writableClassDate != null &&
+                        Pair<String?, LocalDate?>(lecture.lectureId, writableClassDate) !in submittedLectureIdClassDates
                 val order =
                     if (heldToday) {
                         val todayEndMinutes = lecture.classPlaceAndTimes.filter { it.day == today.toSnuttDayOfWeek() }.map { it.endMinute }
