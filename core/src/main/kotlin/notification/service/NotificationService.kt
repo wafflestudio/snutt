@@ -5,11 +5,9 @@ import com.wafflestudio.snutt.notification.dto.NotificationQuery
 import com.wafflestudio.snutt.notification.repository.NotificationRepository
 import com.wafflestudio.snutt.notification.repository.countUnreadNotifications
 import com.wafflestudio.snutt.users.data.User
-import com.wafflestudio.snutt.users.service.UserService
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
 import org.springframework.stereotype.Service
-import java.time.LocalDateTime
 
 /**
  * 알림함의 알림을 관리하는 서비스입니다.
@@ -36,22 +34,22 @@ interface NotificationService {
 
 @Service
 class NotificationServiceImpl(
-    private val userService: UserService,
     private val notificationRepository: NotificationRepository,
 ) : NotificationService {
     override suspend fun getNotifications(query: NotificationQuery): List<Notification> {
         val user = query.user
+        val userId = user.id!!
         val notifications =
             notificationRepository
                 .findNotifications(
-                    userId = user.id!!,
+                    userId = userId,
                     createdAt = user.regDate,
                     offset = query.offset,
                     limit = query.limit,
                 ).toList()
 
         if (query.explicit) {
-            userService.update(user.apply { notificationCheckedAt = LocalDateTime.now() })
+            notificationRepository.markChecked(userId)
         }
 
         return notifications
