@@ -35,7 +35,7 @@ class DiaryNotifierServiceImpl(
     private val sampleRate: Double
         get() = if (PhaseUtils.getPhase().isProd) 0.1 else 1.0
 
-    @Scheduled(cron = "0 0 19 * * MON,WED,FRI", zone = "Asia/Seoul")
+    @Scheduled(cron = "\${snutt.scheduling.diary:0 0 19 * * MON,WED,FRI}", zone = "Asia/Seoul")
     override suspend fun sendNotifier() {
         sendDiaryNotifications()
     }
